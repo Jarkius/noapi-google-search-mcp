@@ -5730,6 +5730,7 @@ async def _auto_transcribe_youtube(
     ctx: Context = None,
     max_videos: int = 2,
     model_size: str = "tiny",
+    max_duration_seconds: int = 1800,
 ) -> str:
     """Auto-transcribe new YouTube videos and store transcripts in the DB.
 
@@ -5785,6 +5786,28 @@ async def _auto_transcribe_youtube(
             dl_info = await asyncio.to_thread(
                 _download_audio, video_url, TRANSCRIBE_CACHE_DIR,
             )
+
+            # Skip videos too long to transcribe within a reasonable time —
+            # a 60+ minute video can take many minutes even on the "tiny"
+            # model and would otherwise dominate a check_feeds call. Mark it
+            # cached-as-skipped so it isn't retried every run.
+            if dl_info["duration"] > max_duration_seconds:
+                cache_path = _transcript_cache_path(video_url, model_size)
+                skip_note = (
+                    f"[auto-transcription skipped: {_format_timestamp(dl_info['duration'])} "
+                    f"exceeds the {max_duration_seconds // 60}-minute cap. "
+                    "Use transcribe_video directly to transcribe it anyway.]"
+                )
+                with open(cache_path, "w") as f:
+                    json.dump({"url": video_url, "transcript": skip_note}, f)
+                conn.execute(
+                    "UPDATE feed_items SET content = ? "
+                    "WHERE subscription_id = ? AND url = ?",
+                    (skip_note, sub_id, video_url),
+                )
+                conn.commit()
+                errors.append(f"too long ({_format_timestamp(dl_info['duration'])}): {video_url}")
+                continue
 
             # Transcribe audio (in thread)
             whisper_result = await asyncio.to_thread(
