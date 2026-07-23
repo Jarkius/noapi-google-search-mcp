@@ -5728,7 +5728,7 @@ async def _auto_transcribe_youtube(
     sub_id: int,
     items: list[dict],
     ctx: Context = None,
-    max_videos: int = 5,
+    max_videos: int = 2,
     model_size: str = "tiny",
 ) -> str:
     """Auto-transcribe new YouTube videos and store transcripts in the DB.
